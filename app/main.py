@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from httpx import AsyncClient
 from pydantic import BaseModel
 
+from image_download import download_image_as_base64_via_save
 from parsers import (
     build_chat_completion_payload,
     build_chat_reply_text,
@@ -624,40 +625,8 @@ def prepare_conversation(messages: List[Message]) -> tuple:
 
 
 async def download_image_as_base64(image, cookies=None) -> str | None:
-    """Download an image and return as raw base64 string (no data: prefix).
-
-    For GeneratedImage: append an explicit size suffix and use its cookies.
-    For WebImage: downloads directly.
-    """
-    try:
-        url = image.url
-        req_cookies = cookies
-
-        if isinstance(image, GeneratedImage):
-            # s0 = original resolution (no downscale). Set IMAGE_DOWNLOAD_SIZE env to limit.
-            url = url + f"=s{IMAGE_DOWNLOAD_SIZE}"
-            # Convert curl_cffi Cookies to dict for httpx compatibility
-            raw_cookies = image.cookies
-            if raw_cookies and not isinstance(raw_cookies, dict):
-                try:
-                    req_cookies = dict(raw_cookies.items())
-                except Exception:
-                    req_cookies = {k: v for k, v in raw_cookies.items()} if hasattr(raw_cookies, 'items') else raw_cookies
-            else:
-                req_cookies = raw_cookies
-
-        async with AsyncClient(
-            http2=True, follow_redirects=True, cookies=req_cookies, timeout=45.0,
-        ) as http_client:
-            resp = await http_client.get(url)
-            if resp.status_code == 200:
-                return base64.b64encode(resp.content).decode("utf-8")
-            else:
-                logger.warning(f"Failed to download image: {resp.status_code} {url[:80]}")
-                return None
-    except Exception as e:
-        logger.error(f"Error downloading image: {e}")
-        return None
+    """Download an image and return as raw base64 string (no data: prefix)."""
+    return await download_image_as_base64_via_save(image, cookies=cookies, logger=logger)
 
 
 @app.post("/v1/chat/completions")

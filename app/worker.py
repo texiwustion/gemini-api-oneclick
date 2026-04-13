@@ -36,6 +36,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from httpx import AsyncClient
 from pydantic import BaseModel
 
+from image_download import download_image_as_base64_via_save
 from parsers import (
     build_chat_completion_payload,
     build_chat_reply_text,
@@ -508,33 +509,7 @@ async def _retry_media_request(label: str, factory, retries: int = 2):
 
 
 async def download_image_as_base64(image, cookies=None) -> str | None:
-    try:
-        url = image.url
-        req_cookies = cookies
-        if isinstance(image, GeneratedImage):
-            url = url + f"=s{IMAGE_DOWNLOAD_SIZE}"
-            raw_cookies = image.cookies
-            if raw_cookies and not isinstance(raw_cookies, dict):
-                try:
-                    req_cookies = dict(raw_cookies.items())
-                except Exception:
-                    req_cookies = {k: v for k, v in raw_cookies.items()} if hasattr(raw_cookies, 'items') else raw_cookies
-            else:
-                req_cookies = raw_cookies
-        for attempt in range(1, _DOWNLOAD_RETRIES + 1):
-            async with AsyncClient(http2=True, follow_redirects=True, cookies=req_cookies, timeout=90.0) as http_client:
-                resp = await http_client.get(url)
-                if resp.status_code == 200:
-                    return base64.b64encode(resp.content).decode("utf-8")
-                logger.warning("Failed to download image (attempt %d/%d): %d %s",
-                               attempt, _DOWNLOAD_RETRIES, resp.status_code, url[:80])
-                if resp.status_code in {401, 403, 404}:
-                    return None
-            if attempt < _DOWNLOAD_RETRIES:
-                await asyncio.sleep(attempt)
-    except Exception as e:
-        logger.error("Error downloading image: %s", e)
-        return None
+    return await download_image_as_base64_via_save(image, cookies=cookies, logger=logger)
 
 
 async def download_video_as_base64(video: GeneratedVideo) -> str | None:
