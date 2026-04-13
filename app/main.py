@@ -91,6 +91,7 @@ _TLS_RESTART_THRESHOLD = 3
 SECURE_1PSID = os.environ.get("SECURE_1PSID", "")
 SECURE_1PSIDTS = os.environ.get("SECURE_1PSIDTS", "")
 API_KEY = os.environ.get("API_KEY", "")
+ACCOUNT_INDEX = int((os.environ.get("ACCOUNT_INDEX", "0") or "0").strip())
 
 # Startup debug
 logger.info("----------- COOKIE DEBUG -----------")
@@ -155,7 +156,12 @@ async def get_or_create_client():
                 _container_state["initializing"] = True
                 proxy = os.environ.get("HTTP_PROXY") or os.environ.get("HTTPS_PROXY") or None
                 logger.info(f"Initializing Gemini client... proxy={proxy}")
-                gemini_client = GeminiClient(SECURE_1PSID, SECURE_1PSIDTS, proxy=proxy)
+                gemini_client = GeminiClient(
+                    SECURE_1PSID,
+                    SECURE_1PSIDTS,
+                    proxy=proxy,
+                    account_index=ACCOUNT_INDEX,
+                )
                 await gemini_client.init(timeout=300, watchdog_timeout=180, auto_refresh=False)
 
                 # Read real auth status from Google

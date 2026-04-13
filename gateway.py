@@ -380,6 +380,11 @@ def get_next_available(group: str | None = None, is_image: bool = False) -> Cont
         nums = sorted(n for n, g in container_groups.items()
                        if g == group and n in containers and containers[n].available
                        and (not is_image or not containers[n].img_blocked))
+        if is_image and not nums:
+            # Soft fallback: if all image-capable containers are marked blocked,
+            # still probe them to avoid a permanent lockout state.
+            nums = sorted(n for n, g in container_groups.items()
+                          if g == group and n in containers and containers[n].available)
     else:
         nums = sorted(n for n in containers if containers[n].available
                        and n not in container_groups
@@ -388,6 +393,11 @@ def get_next_available(group: str | None = None, is_image: bool = False) -> Cont
         if not nums:
             nums = sorted(n for n in containers if containers[n].available
                            and (not is_image or not containers[n].img_blocked))
+        if is_image and not nums:
+            nums = sorted(n for n in containers if containers[n].available
+                          and n not in container_groups)
+            if not nums:
+                nums = sorted(n for n in containers if containers[n].available)
 
     if not nums:
         return None
@@ -1050,6 +1060,9 @@ async def _run_generation_task(task: GenerationTask, body_json: dict, headers: d
         pool_available = sum(1 for n, g in container_groups.items()
                              if g == target_group and n in containers and containers[n].available
                              and (not is_image_req or not containers[n].img_blocked))
+        if is_image_req and pool_available == 0:
+            pool_available = sum(1 for n, g in container_groups.items()
+                                 if g == target_group and n in containers and containers[n].available)
     else:
         pool_available = sum(1 for n, c in containers.items() if c.available
                              and n not in container_groups
@@ -1057,6 +1070,11 @@ async def _run_generation_task(task: GenerationTask, body_json: dict, headers: d
         if pool_available == 0:
             pool_available = sum(1 for c in containers.values() if c.available
                                  and (not is_image_req or not c.img_blocked))
+        if is_image_req and pool_available == 0:
+            pool_available = sum(1 for n, c in containers.items() if c.available
+                                 and n not in container_groups)
+            if pool_available == 0:
+                pool_available = sum(1 for c in containers.values() if c.available)
 
     retries = min(MAX_RETRIES, pool_available)
     if retries == 0:
@@ -1265,6 +1283,9 @@ async def proxy(request: Request, path: str):
         pool_available = sum(1 for n, g in container_groups.items()
                              if g == target_group and n in containers and containers[n].available
                              and (not is_image_req or not containers[n].img_blocked))
+        if is_image_req and pool_available == 0:
+            pool_available = sum(1 for n, g in container_groups.items()
+                                 if g == target_group and n in containers and containers[n].available)
     else:
         # First try ungrouped containers, fallback to all available
         pool_available = sum(1 for n, c in containers.items() if c.available
@@ -1273,6 +1294,11 @@ async def proxy(request: Request, path: str):
         if pool_available == 0:
             pool_available = sum(1 for c in containers.values() if c.available
                                  and (not is_image_req or not c.img_blocked))
+        if is_image_req and pool_available == 0:
+            pool_available = sum(1 for n, c in containers.items() if c.available
+                                 and n not in container_groups)
+            if pool_available == 0:
+                pool_available = sum(1 for c in containers.values() if c.available)
 
     retries = min(MAX_RETRIES, pool_available)
     if retries == 0:
@@ -1665,13 +1691,15 @@ async def deploy_cookie(num: int, request: Request):
     # Write env file, preserving existing API_KEY
     env_file = ENVS_DIR / f"account{num}.env"
     existing_key = ""
+    existing_account_index = ""
     if env_file.exists():
         for line in env_file.read_text(encoding="utf-8").splitlines():
             if line.startswith("API_KEY="):
                 existing_key = line.split("=", 1)[1]
-                break
+            elif line.startswith("ACCOUNT_INDEX="):
+                existing_account_index = line.split("=", 1)[1]
     env_file.write_text(
-        f"API_KEY={existing_key}\nSECURE_1PSID={psid}\nSECURE_1PSIDTS={psidts}\n",
+        f"API_KEY={existing_key}\nACCOUNT_INDEX={existing_account_index}\nSECURE_1PSID={psid}\nSECURE_1PSIDTS={psidts}\n",
         encoding="utf-8",
     )
     if WORKER_MODE:

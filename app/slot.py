@@ -40,6 +40,7 @@ class Slot:
     num: int
     psid: str = ""
     psidts: str = ""
+    account_index: int = 0
     client: GeminiClient | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     state: dict[str, Any] = field(default_factory=lambda: {
@@ -57,10 +58,16 @@ class Slot:
     @classmethod
     def from_env_file(cls, num: int, env_path: Path) -> "Slot":
         data = parse_env_file(env_path)
+        raw_account_index = data.get("ACCOUNT_INDEX", "0").strip()
+        try:
+            account_index = int(raw_account_index or "0")
+        except ValueError:
+            account_index = 0
         return cls(
             num=num,
             psid=data.get("SECURE_1PSID", ""),
             psidts=data.get("SECURE_1PSIDTS", ""),
+            account_index=account_index,
         )
 
     # ── Lifecycle ────────────────────────────────────────────────────
@@ -75,7 +82,12 @@ class Slot:
 
         try:
             self.state["initializing"] = True
-            self.client = GeminiClient(self.psid, self.psidts, proxy=proxy)
+            self.client = GeminiClient(
+                self.psid,
+                self.psidts,
+                proxy=proxy,
+                account_index=self.account_index,
+            )
             await self.client.init(timeout=300, watchdog_timeout=180, auto_refresh=False)
 
             status = getattr(self.client, "account_status", None)
@@ -105,12 +117,19 @@ class Slot:
             self.state["last_error"] = str(e)[:200]
             raise
 
-    async def reload(self, psid: str | None = None, psidts: str | None = None) -> None:
+    async def reload(
+        self,
+        psid: str | None = None,
+        psidts: str | None = None,
+        account_index: int | None = None,
+    ) -> None:
         """Destroy current client and reinitialise with (optionally new) credentials."""
         if psid is not None:
             self.psid = psid
         if psidts is not None:
             self.psidts = psidts
+        if account_index is not None:
+            self.account_index = account_index
         self.client = None
         self.edit_sessions.clear()
         self.state.update({
@@ -128,9 +147,15 @@ class Slot:
         """Re-read the env file and reload the client."""
         env_path = envs_dir / f"account{self.num}.env"
         data = parse_env_file(env_path)
+        raw_account_index = data.get("ACCOUNT_INDEX", "0").strip()
+        try:
+            account_index = int(raw_account_index or "0")
+        except ValueError:
+            account_index = 0
         await self.reload(
             psid=data.get("SECURE_1PSID", ""),
             psidts=data.get("SECURE_1PSIDTS", ""),
+            account_index=account_index,
         )
 
     # ── Health ───────────────────────────────────────────────────────
@@ -213,6 +238,13 @@ class Slot:
             self.state["_tls_fail_count"] = 0
 
         logger.info("Slot %d error: type=%s msg=%s", self.num, self.state['last_error_type'], error_str[:100])
+
+    def clear_error(self) -> None:
+        """Clear transient error markers after a successful request."""
+        self.state["last_error"] = ""
+        self.state["last_error_type"] = ""
+        self.state["_tls_fail_count"] = 0
+        self.state["needs_restart"] = False
 
     # ── Edit sessions ────────────────────────────────────────────────
 

@@ -874,6 +874,7 @@ async def slot_image_generation(
             result["session_id"] = session_id
         if raw_image_urls:
             result["raw_image_urls"] = raw_image_urls[:4]
+        slot.clear_error()
         response.headers.update(trace_headers)
         return result
 
@@ -894,6 +895,7 @@ async def slot_image_generation(
             }
             if session_id:
                 result["session_id"] = session_id
+            slot.clear_error()
             response.headers.update(trace_headers)
             return result
         logger.error("Slot %d image error: %s", num, e, exc_info=True)
@@ -990,6 +992,7 @@ async def slot_video_generation(
         result = {"created": int(time.time()), "data": result_data, "text": gemini_response.text or ""}
         if raw_video_urls:
             result["raw_video_urls"] = raw_video_urls[:4]
+        slot.clear_error()
         response.headers.update(trace_headers)
         return result
 
@@ -1008,6 +1011,7 @@ async def slot_video_generation(
                 "text": "",
                 "raw_video_urls": recovered_urls[:4],
             }
+            slot.clear_error()
             response.headers.update(trace_headers)
             return result
         logger.error("Slot %d video error: %s", num, e, exc_info=True)
@@ -1150,6 +1154,7 @@ async def slot_music_generation(
         if raw_urls:
             result["raw_urls"] = raw_urls
 
+        slot.clear_error()
         response.headers.update(trace_headers)
         return result
 
