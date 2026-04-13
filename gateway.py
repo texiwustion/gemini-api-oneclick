@@ -180,6 +180,18 @@ class Container:
         }
 
 
+def reset_container_runtime_state(c: Container, *, healthy: bool = False):
+    c.busy = False
+    c.cooldown_until = 0
+    c.error_count = 0
+    c.total_errors = 0
+    c.last_error = ""
+    c.needs_cookie = False
+    c.img_blocked = False
+    c.health_fail_count = 0
+    c.healthy = healthy
+
+
 containers: dict[int, Container] = {}
 round_robin_index = 0
 logs: deque = deque(maxlen=MAX_LOG_ENTRIES)
@@ -525,8 +537,7 @@ async def _do_restart(c: Container):
             async with httpx.AsyncClient() as client:
                 resp = await client.post(f"{WORKER_URL}/worker/reload-slot/{c.num}", timeout=30)
                 if resp.status_code == 200:
-                    c.health_fail_count = 0
-                    c.healthy = False
+                    reset_container_runtime_state(c, healthy=False)
                     add_log("info", c.num, "Slot 已重载，等待恢复")
                 else:
                     add_log("error", c.num, f"Slot 重载失败: HTTP {resp.status_code}")
@@ -1718,12 +1729,7 @@ async def deploy_cookie(num: int, request: Request):
     if num not in containers:
         containers[num] = Container(num, port)
     c = containers[num]
-    c.needs_cookie = False
-    c.health_fail_count = 0
-    c.img_blocked = False
-    c.error_count = 0
-    c.total_errors = 0
-    c.healthy = False  # wait for health check to confirm
+    reset_container_runtime_state(c, healthy=False)  # wait for health check to confirm
 
     add_log("info", num, "已部署")
     return {"ok": True, "message": f"#{num} Cookie 已部署"}
